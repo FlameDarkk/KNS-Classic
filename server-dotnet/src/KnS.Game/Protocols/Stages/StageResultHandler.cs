@@ -28,6 +28,7 @@ public sealed class StageResultHandler(
     GatewayTrace trace,
     DailyQuestRepository quests,
     StoryService storyService,
+    StoryCardService storyCards,
     MasterDataRepository masterData,
     EventStageRepository eventStages,
     TimeProvider clock,
@@ -58,6 +59,7 @@ public sealed class StageResultHandler(
                 StageResult = parameters.CopyOrDefault("stage_result", 1),
                 DailyQuest = Quests.DailyQuestInfo.Current(quests, clock, userNumber, 5300002),
                 Story = storyService.Current(userNumber), UserInfo = profiles.BuildUserInfo(player), Goods = profiles.GetGoods(userNumber),
+                StoryCards = storyCards.List(userNumber),
             });
 
         // The gold piles the client counted; a value that is not a number pays nothing. Capped at the most the stage's
@@ -108,6 +110,7 @@ public sealed class StageResultHandler(
             }
         }
 
+        storyCards.RecordStage(userNumber, stageId, cleared ? 1 : 0, parameters, credited);
         IReadOnlyList<FellowInfo> droppedFellows = playedFellowNumbers.Length > 0
             ? fellows.GetFellowInfos(userNumber, playedFellowNumbers.ToHashSet())
             : [];
@@ -130,6 +133,7 @@ public sealed class StageResultHandler(
             StageResult = stageResult,
             DailyQuest = Quests.DailyQuestInfo.Current(quests, clock, userNumber, 5300002),
             Story = storyService.Current(userNumber),
+            StoryCards = storyCards.List(userNumber),
             UserInfo = profiles.BuildUserInfo(player),
             Goods = profiles.GetGoods(userNumber),
             EventDrops = credited.Where(offer => offer.ItemId > DropRules.MaxFellowItemId && offer.ItemId != CurrencyItems.GoldBox)
@@ -148,6 +152,7 @@ public sealed record StageResultResponse
 {
     [JsonPropertyName("daily_quest_info")] public required Quests.DailyQuestInfo DailyQuest { get; init; }
     [JsonPropertyName("story_info")] public required Quests.StoryRow Story { get; init; }
+    [JsonPropertyName("story_card_infos")] public IReadOnlyList<StoryCardRow> StoryCards { get; init; } = [];
     [JsonPropertyName("stage_result")] public JsonNode? StageResult { get; init; }
     [JsonPropertyName("user_info")] public required UserInfo UserInfo { get; init; }
     [JsonPropertyName("update_item_etc_info")] public IReadOnlyList<GoodsEntry> Goods { get; init; } = [];

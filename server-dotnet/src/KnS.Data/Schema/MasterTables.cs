@@ -33,6 +33,7 @@ public static class MasterTables
         new("master_daily_quest", "master_daily_quests.csv", ReplaceStoredRows: true),
         new("master_achievement", "master_achievements.csv", ReplaceStoredRows: true),
         new("master_story_quest", "master_story_quests.csv"),
+        new("master_story_card", "master_story_cards.csv"),
         new("master_raid_challenge", "master_raid_challenges.csv", ReplaceStoredRows: true),
         new("master_raid_rank_reward", "master_raid_rank_rewards.csv", ReplaceStoredRows: true),
         new("master_login_reward", "master_login_rewards.csv", ["kind", "day"]),

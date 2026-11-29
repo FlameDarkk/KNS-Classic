@@ -40,6 +40,8 @@ public enum GameProtocol
     DailyQuestClaim = 143,
     StoryList = 151,
     StoryComplete = 152,
+    StoryCardList = 161,
+    StoryCardComplete = 162,
     HeroBuy = 201,
     HeroChange = 202,
     ExpandAllyBag = 301,

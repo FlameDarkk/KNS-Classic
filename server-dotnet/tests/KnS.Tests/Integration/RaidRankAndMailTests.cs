@@ -43,6 +43,37 @@ public sealed class RaidRankAndMailTests(ServerFixture server)
     }
 
     [Fact]
+    public async Task Mail_older_than_seven_days_is_excluded_from_both_tabs_and_cannot_be_claimed()
+    {
+        long user = await PlayerAsync("mail-expiry");
+        using var scope = server.CreateScope();
+        MailRepository mail = scope.ServiceProvider.GetRequiredService<MailRepository>();
+        long cutoff = mail.ExpirationCutoff;
+        long live = mail.Add(user, 1900008, 55, regDate: cutoff + 60);
+        long old = mail.Add(user, 1900008, 99, regDate: cutoff);
+        long oldFp = mail.Add(user, 1900011, 10, type: 1, regDate: cutoff);
+        Assert.NotNull(mail.Find(user, old, cutoff - 1));
+        Assert.Null(mail.Find(user, old, cutoff));
+
+        JsonObject messages = await server.CallGatewayAsync(63, new { type = 2, page = 1, count = 1 }, user);
+        Assert.Equal(1, messages["total_mail_count"]!.GetValue<long>());
+        Assert.Equal(live, Assert.Single(messages["mail_info"]!.AsArray())!["mail_no"]!.GetValue<long>());
+        JsonObject points = await server.CallGatewayAsync(63, new { type = 1 }, user);
+        Assert.Equal(0, points["total_mail_count"]!.GetValue<long>());
+        Assert.Empty(points["mail_info"]!.AsArray());
+
+        long gold = server.Scalar($"SELECT gold FROM gameuser WHERE user_no={user}");
+        Assert.NotEqual(0, Error(await server.CallGatewayAsync(115, new { mail_list = new[] { oldFp } }, user)));
+        Assert.NotEqual(0, Error(await server.CallGatewayAsync(115, new { mail_list = new[] { live, old } }, user)));
+        Assert.Equal(gold, server.Scalar($"SELECT gold FROM gameuser WHERE user_no={user}"));
+        Assert.Equal(1, mail.Count(user));
+        Assert.Equal(0, Error(await server.CallGatewayAsync(115, new { mail_list = new[] { live } }, user)));
+        Assert.Equal(gold + 55, server.Scalar($"SELECT gold FROM gameuser WHERE user_no={user}"));
+        JsonObject login = await server.CallGatewayAsync(60, new { }, user);
+        Assert.Equal(0, login["user_info"]!["user_new_mail"]!.GetValue<long>());
+    }
+
+    [Fact]
     public async Task Five_star_ticket_mail_grants_one_persisted_five_star_ally_once()
     {
         long user = await PlayerAsync("mail-five-star-draw");

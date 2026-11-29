@@ -21,6 +21,7 @@ public sealed class FellowMissionService(
     BuffRepository buffs,
     RewardGrantService rewardGrants,
     KnS.Game.Stages.StoryService stories,
+    KnS.Game.Stages.StoryCardService storyCards,
     IRandomSource random,
     TimeProvider clock)
 {
@@ -488,6 +489,7 @@ public sealed class FellowMissionService(
         }
 
         stories.RecordGathered(userNumber, rewards);
+        storyCards.RecordGathered(userNumber, rewards);
         awardedGear.AddRange(granted.FellowItemNumbers);
     }
 

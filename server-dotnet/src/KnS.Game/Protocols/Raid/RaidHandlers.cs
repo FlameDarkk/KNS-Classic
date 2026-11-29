@@ -76,7 +76,8 @@ public sealed record RaidRankEntry : FriendInfo
     [JsonPropertyName("rank")] public long Rank { get; init; }
 }
 
-public sealed class RaidService(RaidRepository raids, FriendService friends, PlayerRepository players, TimeProvider clock)
+public sealed class RaidService(RaidRepository raids, FriendService friends, PlayerRepository players,
+    TimeProvider clock, StoryCardService storyCards)
 {
     private long Now => clock.GetUtcNow().ToUnixTimeSeconds();
 
@@ -178,8 +179,10 @@ public sealed class RaidService(RaidRepository raids, FriendService friends, Pla
             long buffBefore = GetBuffCount(userNumber, play.RaidNumber);
             score = RaidRules.ApplyScoreBuff(score, buffBefore);
             raids.RecordPlay(play.RaidNumber, userNumber, score);
-            raids.RecordChallengeScore(userNumber, RaidRules.BossOf(play.RaidNumber).StageId, Math.Min(score, int.MaxValue));
+            long stageId = RaidRules.BossOf(play.RaidNumber).StageId;
+            raids.RecordChallengeScore(userNumber, stageId, Math.Min(score, int.MaxValue));
             raids.CompletePlay(userNumber, score);
+            storyCards.RecordRaid(userNumber, stageId, score);
         }
         else
         {
@@ -272,7 +275,8 @@ public sealed record RaidStartResponse
 }
 
 /// <summary>Protocol 504 (parser case @0x15c4ac): the fight's result. The client sends its score and a lot of combat stats; the score is kept.</summary>
-public sealed class RaidResultHandler(PlayerDirectory directory, RaidService raid, RaidChallengeService challenges, ILogger<RaidResultHandler> logger) : IProtocolHandler
+public sealed class RaidResultHandler(PlayerDirectory directory, RaidService raid, RaidChallengeService challenges,
+    StoryCardService storyCards, ILogger<RaidResultHandler> logger) : IProtocolHandler
 {
     public ProtocolResult Handle(GatewayRequest request)
     {
@@ -287,6 +291,7 @@ public sealed class RaidResultHandler(PlayerDirectory directory, RaidService rai
                 UserRaid = result,
                 BuffCount = raid.GetBuffCount(userNumber, result.RaidNumber),
                 Challenges = challenges.Progress(userNumber),
+                StoryCards = storyCards.List(userNumber),
             });
     }
 }
@@ -297,7 +302,7 @@ public sealed record RaidResultResponse
     [JsonPropertyName("update_achievement_info")] public IReadOnlyList<object> Achievements { get; init; } = [];
     [JsonPropertyName("raid_buff_count")] public long BuffCount { get; init; }
     [JsonPropertyName("raid_challenge_info")] public IReadOnlyList<RaidChallengeInfo> Challenges { get; init; } = [];
-    [JsonPropertyName("story_card_infos")] public IReadOnlyList<object> StoryCards { get; init; } = [];
+    [JsonPropertyName("story_card_infos")] public IReadOnlyList<StoryCardRow> StoryCards { get; init; } = [];
 }
 
 /// <summary>Protocol 505 (parser case @0x15bfa8): the raid ranking, <c>{user_no, page, count}</c>.</summary>

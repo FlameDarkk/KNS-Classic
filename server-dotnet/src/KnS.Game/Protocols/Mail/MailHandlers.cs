@@ -23,10 +23,11 @@ public sealed class MailListHandler(PlayerDirectory directory, MailRepository ma
         long count = request.Parameters.GetInt64("count", 30);
         if (type is not (1 or 2) || page < 1 || page > int.MaxValue || count < 1 || count > 100)
             return ProtocolResult.Refused("invalid mailbox page");
+        long cutoff = mail.ExpirationCutoff;
         return ProtocolResult.Success(new MailListResponse
         {
-            Type = type, Total = mail.Count(user, type),
-            Messages = mail.List(user, type, (page - 1) * count, count).Select(row => new MailInfo(row)).ToList(),
+            Type = type, Total = mail.Count(user, type, cutoff),
+            Messages = mail.List(user, type, (page - 1) * count, count, cutoff).Select(row => new MailInfo(row)).ToList(),
         });
     }
 }
@@ -82,6 +83,7 @@ public sealed class MailClaimHandler(
             return ProtocolResult.Refused("invalid message selection");
 
         mail.LockUser(user);
+        long cutoff = mail.ExpirationCutoff;
         var selected = new List<MailRecord>();
         var rewards = new List<(long Item, long Count)>();
         HashSet<long> counted = master.GetEtcItemIds();
@@ -90,7 +92,7 @@ public sealed class MailClaimHandler(
         bool IsItem(long item) => master.ItemExists(item) || materials.Contains(item);
         foreach (long number in numbers)
         {
-            MailRecord? row = mail.Find(user, number);
+            MailRecord? row = mail.Find(user, number, cutoff);
             if (row is null) return ProtocolResult.Refused("message is unavailable");
             selected.Add(row);
             foreach ((long item, long count) in new[] { (row.ItemId1, row.Value1), (row.ItemId2, row.Value2) })

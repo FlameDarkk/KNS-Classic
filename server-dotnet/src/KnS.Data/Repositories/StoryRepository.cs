@@ -15,6 +15,15 @@ public sealed class StoryRepository(DataSession session)
     public IReadOnlyList<StoryQuestRule> All() =>
         session.Query<StoryQuestRule>($"SELECT {Columns} FROM master_story_quest ORDER BY story_id");
 
+    public IReadOnlyList<StoryCardRule> Cards() => session.Query<StoryCardRule>(
+        "SELECT card_id AS CardId, previous_id AS PreviousId, objective_type AS ObjectiveType, target AS Target,"
+        + " stage_id AS StageId, goal AS Goal, experience AS Experience, gems AS Gems, hero_points AS HeroPoints,"
+        + " gold AS Gold FROM master_story_card ORDER BY card_id");
+
+    public Dictionary<long, long> CardProgress(long userNumber) => session.Query<StoryCardProgress>(
+        "SELECT story_id AS CardId, quest_count AS Count FROM story_progress WHERE user_no=@userNumber AND story_id BETWEEN 7200000 AND 7299999",
+        new { userNumber }).ToDictionary(row => row.CardId, row => row.Count);
+
     public StoryQuestRule Rule(long storyId) =>
         session.QueryFirstOrDefault<StoryQuestRule>($"SELECT {Columns} FROM master_story_quest WHERE story_id=@storyId", new { storyId })
         ?? throw new InvalidOperationException($"Missing story {storyId}");
@@ -99,3 +108,8 @@ public sealed record StoryQuestRule
 
 /// <summary>Types: 1 defeat monster family Target, 3 clear Stage, 4 collect item Target, 5 own ally Target.</summary>
 public sealed record StoryObjective(int Index, long Type, long Target, long Stage, long Goal);
+
+public sealed record StoryCardRule(long CardId, long PreviousId, long ObjectiveType, long Target, long StageId,
+    long Goal, long Experience, long Gems, long HeroPoints, long Gold);
+
+public sealed record StoryCardProgress(long CardId, long Count);

@@ -6,6 +6,7 @@ using KnS.Game.Models;
 using KnS.Game.Players;
 using KnS.Game.Protocols.Quests;
 using KnS.Game.Rules;
+using KnS.Game.Stages;
 
 namespace KnS.Game.Protocols.Shop;
 
@@ -22,7 +23,7 @@ namespace KnS.Game.Protocols.Shop;
 /// </remarks>
 public sealed class HeroPointShopBuyHandler(PlayerDirectory directory, PlayerProfileService profiles,
     MasterDataRepository master, FellowService fellows, KnS.Game.Stages.StoryService storyService,
-    GoodsRepository goods, BuffRepository buffs) : IProtocolHandler
+    GoodsRepository goods, BuffRepository buffs, StoryCardService storyCards) : IProtocolHandler
 {
     public const long CollectiblesPurchaseType = 4;
     public const long AutoSkillPurchaseType = 5;
@@ -51,6 +52,7 @@ public sealed class HeroPointShopBuyHandler(PlayerDirectory directory, PlayerPro
                 break;
             case CollectiblesPurchaseType:
                 goods.Add(user, product.RewardItemId, product.RewardCount);
+                storyCards.RecordGathered(user, [(product.RewardItemId, product.RewardCount)]);
                 break;
             case AutoSkillPurchaseType:
                 buffs.TryAdd(user, AutoSkillBuffType, 0);
@@ -59,7 +61,10 @@ public sealed class HeroPointShopBuyHandler(PlayerDirectory directory, PlayerPro
         }
 
         StoryRow story = storyService.Current(user);
-        return ProtocolResult.Success(new HeroPointShopBuyResponse(fellow, book, buffInfo, profiles.GetGoods(user), story));
+        return ProtocolResult.Success(new HeroPointShopBuyResponse(fellow, book, buffInfo, profiles.GetGoods(user), story)
+        {
+            StoryCards = storyCards.List(user),
+        });
     }
 
     private static bool IsSupported(HeroPointShopProduct product) => product.PurchaseType switch
@@ -89,5 +94,5 @@ public sealed record HeroPointShopBuyResponse(
     [property: JsonPropertyName("update_item_etc_info")] IReadOnlyList<GoodsEntry> Goods,
     [property: JsonPropertyName("story_info")] StoryRow Story)
 {
-    [JsonPropertyName("story_card_infos")] public IReadOnlyList<object> StoryCards { get; init; } = [];
+    [JsonPropertyName("story_card_infos")] public IReadOnlyList<StoryCardRow> StoryCards { get; init; } = [];
 }

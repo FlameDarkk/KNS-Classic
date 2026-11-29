@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using KnS.Data.Repositories;
 using KnS.Game.Fellows;
@@ -8,16 +9,67 @@ namespace KnS.Tests.Integration;
 [Collection(SharedServer.Name)]
 public class ArenaLifecycleTests(ServerFixture server)
 {
-    private async Task<long> PlayerAsync(string device)
+    private async Task<long> PlayerAsync(string device, int level = 10, bool registered = true)
     {
         long user = (await server.CallGatewayAsync(51, new { hub_did = device }))["user_no"]!.GetValue<long>();
         await server.CallGatewayAsync(60, new { user_no = user }, user);
+        server.Execute($"UPDATE gameuser SET level={level} WHERE user_no={user}");
+        if (registered) server.RegisterArenaPlayer(user);
         return user;
     }
 
     private Task<JsonObject> ResultAsync(long user, long opponent) => server.CallGatewayAsync(403,
         new { pvp_user_no = opponent, pvp_result = 0, give_up = 0, pvp_player_hp = 100, pvp_player_max_hp = 100,
             pvp_enemy_hp = 0, pvp_enemy_max_hp = 100 }, user);
+
+    [Fact]
+    public async Task Arena_lists_and_accepts_registered_opponents_at_any_level()
+    {
+        long user = await PlayerAsync("arena-registration-viewer");
+        long low = await PlayerAsync("arena-level-one", level: 1);
+        long high = await PlayerAsync("arena-level-thirty", level: 30, registered: false);
+        long guest = await PlayerAsync("web-arena-to-register", level: 40, registered: false);
+        server.Execute($"INSERT INTO device_link(hub_did,user_no) VALUES('web-arena-linked',{high})");
+        using HttpResponseMessage linked = await server.Client.PostAsJsonAsync("/account/register",
+            new { id = "arena-linked", password = "test-password", nickname = "ArenaLinked", did = "web-arena-linked" });
+        linked.EnsureSuccessStatusCode();
+        server.Execute($"INSERT INTO pvp_opponent_list(user_no,slot,opponent_no) VALUES({user},0,{guest}),({user},1,{low}),({user},2,{high})");
+        server.Execute($"INSERT INTO pvp_stat(user_no,points) VALUES({guest},90000)");
+        server.Execute($"UPDATE gameuser SET cash=50 WHERE user_no={user}");
+
+        long[] lowAndHigh = [low, high];
+        using var scope = server.CreateScope();
+        var pvp = scope.ServiceProvider.GetRequiredService<PvpRepository>();
+        long[] candidates = pvp.OpponentCandidates(user).Select(row => row.UserNumber).ToArray();
+        Assert.All(lowAndHigh, rival => Assert.Contains(rival, candidates));
+        Assert.DoesNotContain(guest, candidates);
+        Assert.DoesNotContain(user, candidates);
+
+        async Task<long[]> OpponentsAsync(int refresh, int useCash)
+        {
+            JsonObject board = await server.CallGatewayAsync(408, new { refresh, use_cash = useCash }, user);
+            Assert.Equal(0, board["errno"]!.GetValue<long>());
+            long[] opponents = board["pvp_user_info"]!.AsArray().Select(row => row!["user_no"]!.GetValue<long>()).ToArray();
+            Assert.NotEmpty(opponents);
+            Assert.All(opponents, no => Assert.True(pvp.IsRegisteredOpponent(user, no)));
+            return opponents;
+        }
+
+        long[] initial = await OpponentsAsync(0, 0);
+        Assert.All(lowAndHigh, rival => Assert.Contains(rival, initial));
+        Assert.Equal(0, server.Scalar($"SELECT COUNT(*) FROM pvp_opponent_list WHERE user_no={user} AND opponent_no={guest}"));
+        await OpponentsAsync(1, 0);
+        await OpponentsAsync(1, 1);
+        Assert.NotEqual(0, (await server.CallGatewayAsync(402, new { pvp_user_no = guest }, user))["errno"]!.GetValue<long>());
+        Assert.Equal(10, server.Scalar($"SELECT count FROM user_goods WHERE user_no={user} AND item_id=1900017"));
+        Assert.Equal(0, (await server.CallGatewayAsync(402, new { pvp_user_no = low }, user))["errno"]!.GetValue<long>());
+
+        using HttpResponseMessage created = await server.Client.PostAsJsonAsync("/account/register",
+            new { id = "arena-converted", password = "test-password", nickname = "ArenaConvert", did = "web-arena-to-register" });
+        created.EnsureSuccessStatusCode();
+        Assert.Contains(pvp.OpponentCandidates(user), row => row.UserNumber == guest);
+        Assert.Equal(0, (await server.CallGatewayAsync(402, new { pvp_user_no = guest }, user))["errno"]!.GetValue<long>());
+    }
 
     [Fact]
     public async Task Arena_needs_a_matching_fight_and_pays_and_spends_only_once()
@@ -292,8 +344,6 @@ public class ArenaLifecycleTests(ServerFixture server)
         long[] first = Ids(await server.CallGatewayAsync(408, new { refresh = 0, use_cash = 0 }, user));
         Assert.Equal(5, first.Length);
         long[] scores = first.Select(no => server.Scalar($"SELECT points FROM pvp_stat WHERE user_no={no}")).ToArray();
-        // Nearest in score: drawn from the 15 closest, here every rival lies within 50000..50019.
-        Assert.All(scores, score => Assert.InRange(score, 50000, 50019));
         Assert.Equal(scores.OrderByDescending(x => x), scores);
 
         for (int i = 0; i < first.Length; i++)

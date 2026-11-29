@@ -75,6 +75,7 @@ const LAYOUT = {
     fightLiteral: 0x4e238, spawnedLiteral: 0x4e23c, spawnedOffset: 0x231c,
     friendParty: 0x740, fellowId: 0x20, parseIdCall: 0x14d124,
   },
+  arenaLobby: { guestGotLiteral: 0x93744, guestGot: 0xaec, guestOffset: 7 },
   mailClaim: {
     fellowStart: 0x15d9f8, fellowCall: 0x15da08,
     fellowOffsetLiteral: 0x15db50, fellowOffset: 0xc9f8,
@@ -371,24 +372,24 @@ class Harness {
     return [...seen].filter(n => pattern.test(n)).sort();
   }
   // Strings the game rendered since the last call (text is cached natively, so each appears once).
-  texts() { const t = this.textLog || []; this.textLog = []; return t; }
+  texts() { return this.textLog ? this.textLog.splice(0) : []; }
 
   // A tap in scene coordinates (the 1304x712 space of the touch rows): press, a few ticks, release.
   // Events go straight to the current scene (ker_CallCurrentSceneEvent: 2 press, 3 release, r1 = x,
   // r2 = y; Scene_Event_SC_TITLE@0xec454), queued on the Java thread like real input. The wrapper's
   // device-to-scene conversion is skipped: under the null GL it yields INT_MAX for every touch.
-  async touch(x, y, hold = 3) {
-    const rt = this.rt, event = this.sym('ker_CallCurrentSceneEvent');
+  async touch(x, y, hold = 3, eventName = 'ker_CallCurrentSceneEvent') {
+    const rt = this.rt, event = this.sym(eventName);
     rt.callJava(event, [2, x | 0, y | 0]);
     await this.run(hold);
     rt.callJava(event, [3, x | 0, y | 0]);
     await this.run(2);
   }
   // Tap the centre of a native touch area, e.g. tapArea('touchTitle', 1).
-  async tapArea(table, id, hold) {
+  async tapArea(table, id, hold, eventName) {
     const a = this.touchAreas(table).find(row => row.id === id);
     if (!a) throw new Error(`no touch area ${table} #${id} on scene ${this.scene}`);
-    await this.touch((a.left + a.right) >> 1, (a.top + a.bottom) >> 1, hold);
+    await this.touch((a.left + a.right) >> 1, (a.top + a.bottom) >> 1, hold, eventName);
   }
 
   // ---- flows: the shortest proven path through the real UI (needs a Net that answers) ----

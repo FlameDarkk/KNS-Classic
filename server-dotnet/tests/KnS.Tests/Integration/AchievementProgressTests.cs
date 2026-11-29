@@ -120,12 +120,14 @@ public class AchievementProgressTests(ServerFixture server)
         long user = await PlayerAsync("achievement-streak"), opponent = await PlayerAsync("achievement-streak-target");
         for (long i = 1; i <= 3; i++)
         {
+            server.RegisterArenaPlayer(opponent);
             await server.CallGatewayAsync(402, new { pvp_user_no = opponent }, user);
             var parameters = new { pvp_user_no = opponent, pvp_result = 0, give_up = 0, pvp_player_hp = 100, pvp_player_max_hp = 100, pvp_enemy_hp = 0, pvp_enemy_max_hp = 100 };
             Assert.Equal(i, Count(await server.CallGatewayAsync(403, parameters, user), 40082));
             Assert.Equal(i, Count(await server.CallGatewayAsync(403, parameters, user), 40082));
             opponent = await PlayerAsync("achievement-streak-target-" + i);
         }
+        server.RegisterArenaPlayer(opponent);
         await server.CallGatewayAsync(402, new { pvp_user_no = opponent }, user);
         Assert.Equal(3, Count(await server.CallGatewayAsync(403, new { pvp_user_no = opponent, give_up = 1 }, user), 40082));
         Assert.Equal(0, server.Scalar($"SELECT streak FROM pvp_stat WHERE user_no={user}"));

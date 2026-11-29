@@ -90,7 +90,8 @@ public class RaidLifecycleTests(ServerFixture server)
         var clock = new RaidTestClock(new DateTimeOffset(2026, 11, 15, 23, 59, 59, TimeSpan.Zero));
         var repository = scope.ServiceProvider.GetRequiredService<RaidRepository>();
         var raid = new RaidService(repository, scope.ServiceProvider.GetRequiredService<FriendService>(),
-            scope.ServiceProvider.GetRequiredService<PlayerRepository>(), clock);
+            scope.ServiceProvider.GetRequiredService<PlayerRepository>(), clock,
+            scope.ServiceProvider.GetRequiredService<KnS.Game.Stages.StoryCardService>());
         repository.RecordPlay(number, user, 9000);
         for (int i = 0; i < 10; i++) Assert.True(raid.BeginPlay(user, number));
         Assert.False(raid.BeginPlay(user, number));

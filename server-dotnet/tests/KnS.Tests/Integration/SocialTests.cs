@@ -171,6 +171,7 @@ public class SocialTests(ServerFixture server)
     public async Task Arena_lists_the_other_players_and_scores_a_battle()
     {
         long a = await NewPlayerAsync("arena-a"), b = await NewPlayerAsync("arena-b");
+        server.RegisterArenaPlayer(b);
 
         JsonObject opponents = await server.CallGatewayAsync(408, new { refresh = 0, use_cash = 0 }, a);
         Assert.NotEmpty(opponents["pvp_user_info"]!.AsArray());

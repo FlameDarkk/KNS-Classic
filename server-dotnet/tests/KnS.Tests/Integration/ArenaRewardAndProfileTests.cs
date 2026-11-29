@@ -11,6 +11,7 @@ public class ArenaRewardAndProfileTests(ServerFixture server)
     {
         long user = (await server.CallGatewayAsync(51, new { hub_did = device }))["user_no"]!.GetValue<long>();
         await server.CallGatewayAsync(60, new { user_no = user }, user);
+        server.RegisterArenaPlayer(user);
         return user;
     }
 

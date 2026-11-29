@@ -8,6 +8,8 @@ using KnS.Game.Inventory;
 using KnS.Game.Models;
 using KnS.Game.Players;
 using KnS.Game.Rewards;
+using KnS.Game.Stages;
+using KnS.Protocol;
 using Microsoft.Extensions.Logging;
 
 namespace KnS.Game.Protocols.Arena;
@@ -189,7 +191,8 @@ public sealed record UserPvpInfo
 }
 
 /// <summary>Reads and writes the arena standings; opponents are the other real players.</summary>
-public sealed class ArenaService(PvpRepository pvp, FriendService friends, PlayerRepository players, GoodsRepository goods, MailRepository mail, TimeProvider clock)
+public sealed class ArenaService(PvpRepository pvp, FriendService friends, PlayerRepository players, GoodsRepository goods,
+    MailRepository mail, TimeProvider clock, StoryCardService storyCards)
 {
     /// <summary>The Battle Spirit item (master_etc_item 1900017): one is used per battle, at most <see cref="ArenaRules.MaxStamina"/>.</summary>
     public const long BattleSpiritItem = 1900017;
@@ -217,7 +220,7 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
     {
         PvpControlRecord season = CurrentSeason();
         EnsureSpirit(userNumber);
-        if (season.Closed != 0 || userNumber == opponentNumber || Find(opponentNumber) is null
+        if (season.Closed != 0 || !pvp.IsRegisteredOpponent(userNumber, opponentNumber)
             || goods.GetAll(userNumber).First(row => row.ItemId == BattleSpiritItem).Count <= 0)
         {
             return false;
@@ -229,7 +232,7 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
     }
 
     /// <summary>Complete a matching battle once. Entry spends a spirit; a give-up is recorded as a 0-point loss.</summary>
-    public long? CompleteBattle(long userNumber, long opponentNumber, long result, bool giveUp)
+    public long? CompleteBattle(long userNumber, long opponentNumber, long result, bool giveUp, RequestParameters parameters)
     {
         if (pvp.GetPlay(userNumber) is not { } play || play.OpponentNumber != opponentNumber)
         {
@@ -244,13 +247,19 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
         long generation = pvp.AttemptSeason(userNumber) ?? season.Generation;
         // Attempts started before this migration have not paid their entry yet.
         if (pvp.AttemptSeason(userNumber) is null) UseSpirit(userNumber);
+        long points;
         if (generation == season.Generation)
         {
-            RecordResult(userNumber, result);
+            points = RecordResult(userNumber, result);
             pvp.SetOpponentResult(userNumber, opponentNumber, result);
         }
-        else pvp.RecordHistoricalBattle(generation, userNumber, ArenaRules.PointsFor(result), ArenaRules.IsWin(result));
+        else
+        {
+            points = ArenaRules.PointsFor(result);
+            pvp.RecordHistoricalBattle(generation, userNumber, points, ArenaRules.IsWin(result));
+        }
         pvp.CompletePlay(userNumber, result);
+        storyCards.RecordArena(userNumber, points, parameters);
         return result;
     }
 
@@ -400,23 +409,29 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
 
     /// <summary>
     /// The listed opponents. The list is stored and stays the same between battles; it is picked again only on a refresh, when every listed
-    /// opponent is beaten (see <see cref="RotateIfAllBeaten"/>), or when listed players are gone.
+    /// opponent is beaten (see <see cref="RotateIfAllBeaten"/>). Ineligible saved rows are replaced on read.
     /// </summary>
     public IReadOnlyList<PvpEntry> GetOpponents(long userNumber, int limit)
     {
         CurrentSeason();
-        IReadOnlyList<long> listed = pvp.OpponentList(userNumber).Where(no => no != userNumber && Find(no) is not null).ToList();
-        if (listed.Count == 0)
+        IReadOnlyList<long> saved = pvp.OpponentList(userNumber);
+        List<long> listed = EligibleOpponents(userNumber, saved);
+        if (listed.Count < limit)
         {
-            listed = PickOpponents(userNumber, limit, []);
+            listed.AddRange(PickOpponents(userNumber, limit - listed.Count, [], listed));
+        }
+        if (!listed.SequenceEqual(saved))
+        {
             pvp.SetOpponentList(userNumber, listed);
         }
-        Dictionary<long, PvpStatRecord> stats = pvp.GetRanking(10_000).ToDictionary(r => r.UserNumber);
         return listed
-            .Select(no => Entry(userNumber, stats.GetValueOrDefault(no) ?? new PvpStatRecord { UserNumber = no }, 0)
+            .Select(no => Entry(userNumber, pvp.Get(no), 0)
                 with { Result = pvp.OpponentResult(userNumber, no) })
             .ToList();
     }
+
+    private List<long> EligibleOpponents(long userNumber, IReadOnlyList<long> saved) =>
+        saved.Where(no => pvp.IsRegisteredOpponent(userNumber, no)).ToList();
 
     /// <summary>
     /// Leaving the battle result scene (Scene_PointerReleaseEvent_SC_BATTLE_RESULT @0x4f2b0) walks the opponent list and, when every row's
@@ -426,7 +441,7 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
     public bool RotateIfAllBeaten(long userNumber)
     {
         CurrentSeason();
-        IReadOnlyList<long> listed = pvp.OpponentList(userNumber);
+        IReadOnlyList<long> listed = EligibleOpponents(userNumber, pvp.OpponentList(userNumber));
         if (listed.Count == 0 || !listed.All(no => ArenaRules.ShowsWin(pvp.OpponentResult(userNumber, no))))
         {
             return false;
@@ -436,23 +451,15 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
     }
 
     /// <summary>
-    /// New opponents: players not on the previous list come first (previous ones only fill a short server), nearest in score to the player;
-    /// five are drawn at random from the nearest fifteen and shown best score first. The client sends no matching rule and the original
-    /// server's is unknown, so the score window is a restoration choice.
+    /// Draws from the full registered pool, preferring opponents absent from the previous board.
+    /// The selected rows are displayed in score order.
     /// </summary>
-    private List<long> PickOpponents(long userNumber, int limit, IReadOnlyCollection<long> previous)
+    private List<long> PickOpponents(long userNumber, int limit, IReadOnlyCollection<long> previous, IReadOnlyCollection<long> retained)
     {
-        long mine = pvp.Get(userNumber).Points;
-        List<PvpStatRecord> others = pvp.GetRanking(10_000).Where(r => r.UserNumber != userNumber).ToList();
-        IEnumerable<PvpStatRecord> Nearest(IEnumerable<PvpStatRecord> rows) =>
-            rows.Select(r => (r, tie: Random.Shared.Next())).OrderBy(x => Math.Abs(x.r.Points - mine)).ThenBy(x => x.tie).Select(x => x.r);
-
-        List<PvpStatRecord> fresh = Nearest(others.Where(r => !previous.Contains(r.UserNumber))).Take(limit * 3).ToList();
-        List<PvpStatRecord> chosen = fresh.OrderBy(_ => Random.Shared.Next()).Take(limit).ToList();
-        if (chosen.Count < limit)
-        {
-            chosen.AddRange(Nearest(others.Where(r => previous.Contains(r.UserNumber))).Take(limit - chosen.Count));
-        }
+        List<PvpStatRecord> chosen = pvp.OpponentCandidates(userNumber)
+            .Where(row => !retained.Contains(row.UserNumber))
+            .OrderBy(row => previous.Contains(row.UserNumber))
+            .ThenBy(_ => Random.Shared.Next()).Take(limit).ToList();
         return chosen.OrderByDescending(r => r.Points).ThenBy(r => r.UserNumber).Select(r => r.UserNumber).ToList();
     }
 
@@ -460,7 +467,7 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
     {
         IReadOnlyList<long> previous = pvp.OpponentList(userNumber);
         pvp.ClearOpponentResults(userNumber);
-        pvp.SetOpponentList(userNumber, PickOpponents(userNumber, limit, previous.ToHashSet()));
+        pvp.SetOpponentList(userNumber, PickOpponents(userNumber, limit, previous, []));
     }
 
     public long GetRemainRefreshTime(long userNumber)
@@ -483,7 +490,7 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
         return ranking.Skip(skip).Take(take).Select((r, i) => Entry(viewer, r, skip + i + 1)).ToList();
     }
 
-    public void RecordResult(long userNumber, long result)
+    private long RecordResult(long userNumber, long result)
     {
         long now = Now;
         bool won = ArenaRules.IsWin(result);
@@ -493,6 +500,7 @@ public sealed class ArenaService(PvpRepository pvp, FriendService friends, Playe
         long streakUntil = won ? now + ArenaRules.StreakDurationSeconds : 0;
         long points = ArenaRules.PointsFor(result) + (won ? ArenaRules.ConsecutiveBonus(nextStreak) : 0);
         pvp.RecordBattle(userNumber, points, won, nextStreak, streakUntil);
+        return points;
     }
 
     public Player? Find(long userNumber) => players.FindByUserNumber(userNumber) is { } record ? Player.From(record) : null;
@@ -731,7 +739,8 @@ public sealed record ArenaBattleStartResponse
 }
 
 /// <summary>Protocol 403 (parser case @0x15a442): the battle result. Many combat stats come along; only the result code is used.</summary>
-public sealed class ArenaResultHandler(PlayerDirectory directory, ArenaService arena, PlayerProfileService profiles, ILogger<ArenaResultHandler> logger) : IProtocolHandler
+public sealed class ArenaResultHandler(PlayerDirectory directory, ArenaService arena, PlayerProfileService profiles,
+    StoryCardService storyCards, ILogger<ArenaResultHandler> logger) : IProtocolHandler
 {
     private static double Share(GatewayRequest request, string hp, string max) =>
         request.Parameters.GetInt64(max) is > 0 and var total ? (double)request.Parameters.GetInt64(hp) / total : 0;
@@ -747,7 +756,7 @@ public sealed class ArenaResultHandler(PlayerDirectory directory, ArenaService a
         double theirs = Share(request, "pvp_enemy_hp", "pvp_enemy_max_hp");
         long result = theirs <= 0 && mine > 0 ? ArenaRules.KnockOutResult : mine + 0.01 >= theirs ? ArenaRules.WinResult : ArenaRules.LossResult;
         logger.LogInformation("Arena result: {Params}", request.Parameters.ToJsonString());
-        long? accepted = arena.CompleteBattle(userNumber, opponentNumber, result, request.Parameters.GetInt64("give_up") != 0);
+        long? accepted = arena.CompleteBattle(userNumber, opponentNumber, result, request.Parameters.GetInt64("give_up") != 0, request.Parameters);
         if (accepted is null)
         {
             return ProtocolResult.Refused("no matching arena battle or no Battle Spirits");
@@ -761,6 +770,7 @@ public sealed class ArenaResultHandler(PlayerDirectory directory, ArenaService a
             Info = arena.GetInfo(userNumber),
             OpponentNumber = opponentNumber,
             Result = accepted.Value,
+            StoryCards = storyCards.List(userNumber),
             Goods = profiles.GetGoods(userNumber),
         });
     }
@@ -768,6 +778,7 @@ public sealed class ArenaResultHandler(PlayerDirectory directory, ArenaService a
 
 public sealed record ArenaResultResponse
 {
+    [JsonPropertyName("story_card_infos")] public IReadOnlyList<StoryCardRow> StoryCards { get; init; } = [];
     [JsonPropertyName("update_item_etc_info")] public IReadOnlyList<GoodsEntry> Goods { get; init; } = [];
     [JsonPropertyName("is_reward")] public long IsReward { get; init; }
     /// <summary>Paid mission grades (parser @0x161b70 keeps up to five for the Mission Complete boxes).</summary>

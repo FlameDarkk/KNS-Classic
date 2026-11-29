@@ -6,6 +6,7 @@ using KnS.Game.Gateway;
 using KnS.Game.Models;
 using KnS.Game.Players;
 using KnS.Game.Rules;
+using KnS.Game.Stages;
 using Microsoft.Extensions.Logging;
 
 namespace KnS.Game.Protocols.Fellows;
@@ -19,7 +20,7 @@ public sealed class FellowDrawHandler(
     PlayerProfileService profiles,
     FellowService fellows,
     MasterDataRepository masterData,
-    FellowDrawAuditRepository audit, TimeProvider clock,
+    FellowDrawAuditRepository audit, TimeProvider clock, StoryCardService storyCards,
     ILogger<FellowDrawHandler> logger) : IProtocolHandler
 {
     private const long AllyTicketItem = 1900012;
@@ -66,11 +67,13 @@ public sealed class FellowDrawHandler(
             batch_id = batchId, user_no = userNumber, username, nickname = player.Nickname, package_id = packageId,
             payment_item = paymentItem, payment_count = paymentCount, fellows = detail,
         }));
+        storyCards.RecordDraw(userNumber, package.DrawCount);
         return ProtocolResult.Success(new FellowDrawResponse
         {
             Goods = profiles.GetGoods(userNumber),
             DrawnFellows = fellows.GetFellowInfos(userNumber, drawnNumbers),
             FellowBook = fellows.GetBook(userNumber, drawnIds),
+            StoryCards = storyCards.List(userNumber),
         });
     }
 }
@@ -87,7 +90,7 @@ public sealed record FellowDrawResponse
     [JsonPropertyName("update_achievement_info")] public IReadOnlyList<object> Achievements { get; init; } = [];
     [JsonPropertyName("image_file_download_url")] public string ImageFileDownloadUrl { get; init; } = "";
     [JsonPropertyName("story_info")] public StoryInfo Story { get; init; } = new();
-    [JsonPropertyName("story_card_infos")] public IReadOnlyList<object> StoryCards { get; init; } = [];
+    [JsonPropertyName("story_card_infos")] public IReadOnlyList<StoryCardRow> StoryCards { get; init; } = [];
 }
 
 public sealed record StoryInfo

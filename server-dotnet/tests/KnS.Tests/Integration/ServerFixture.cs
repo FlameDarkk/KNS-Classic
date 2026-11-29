@@ -41,6 +41,9 @@ public sealed class ServerFixture : IDisposable
 
     public IServiceScope CreateScope() => _factory.Services.CreateScope();
 
+    public void RegisterArenaPlayer(long userNumber) =>
+        Execute($"INSERT INTO login_account(login_id,did) SELECT 'arena-fixture-{userNumber}',hub_did FROM gameuser WHERE user_no={userNumber}");
+
     /// <summary>A WebSocket to the chat server.</summary>
     public Task<System.Net.WebSockets.WebSocket> ConnectChatAsync() =>
         _factory.Server.CreateWebSocketClient().ConnectAsync(new Uri("ws://localhost/chat"), CancellationToken.None);

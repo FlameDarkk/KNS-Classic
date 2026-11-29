@@ -140,14 +140,27 @@ public sealed class PvpRepository(DataSession session)
         new AchievementRepository(session).RecordProgress(userNumber, 40082, 0, nextStreak);
     }
 
+    private const string PlayerScores =
+        "SELECT g.user_no AS UserNumber, COALESCE(p.points, 0) AS Points, COALESCE(p.battles, 0) AS Battles,"
+        + " COALESCE(p.wins, 0) AS Wins, COALESCE(p.streak, 0) AS Streak"
+        + " FROM gameuser g LEFT JOIN pvp_stat p ON p.user_no=g.user_no WHERE g.user_no>0";
+
+    private const string ScoreOrder = " ORDER BY COALESCE(p.points, 0) DESC, g.user_no LIMIT @limit";
+    private const string RegisteredPlayer =
+        "(EXISTS (SELECT 1 FROM login_account a WHERE a.did=g.hub_did)"
+        + " OR EXISTS (SELECT 1 FROM device_link d JOIN login_account a ON a.did=d.hub_did"
+        + " WHERE d.user_no=g.user_no AND NOT EXISTS (SELECT 1 FROM gameuser owner WHERE owner.hub_did=d.hub_did)))";
+
     /// <summary>Players by points, best first; players without a record count as 0 points.</summary>
     public IReadOnlyList<PvpStatRecord> GetRanking(int limit) =>
-        session.Query<PvpStatRecord>(
-            "SELECT g.user_no AS UserNumber, COALESCE(p.points, 0) AS Points, COALESCE(p.battles, 0) AS Battles,"
-            + " COALESCE(p.wins, 0) AS Wins, COALESCE(p.streak, 0) AS Streak"
-            + " FROM gameuser g LEFT JOIN pvp_stat p ON p.user_no=g.user_no WHERE g.user_no>0"
-            + " ORDER BY COALESCE(p.points, 0) DESC, g.user_no LIMIT @limit",
-            new { limit });
+        session.Query<PvpStatRecord>(PlayerScores + ScoreOrder, new { limit });
+
+    public bool IsRegisteredOpponent(long userNumber, long opponentNumber) =>
+        opponentNumber != userNumber && session.Exists(
+            "SELECT 1 FROM gameuser g WHERE g.user_no=@opponentNumber AND " + RegisteredPlayer, new { opponentNumber });
+
+    public IReadOnlyList<PvpStatRecord> OpponentCandidates(long userNumber) =>
+        session.Query<PvpStatRecord>(PlayerScores + " AND g.user_no<>@userNumber AND " + RegisteredPlayer, new { userNumber });
 }
 
 public sealed record PvpRankPaidRecord

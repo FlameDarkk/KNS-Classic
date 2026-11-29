@@ -39,6 +39,7 @@ public class ClassicNativeAlignmentTests(ServerFixture server)
     {
         long user = await PlayerAsync("streak-winner");
         long opponent = await PlayerAsync("streak-opp");
+        server.RegisterArenaPlayer(opponent);
         await server.CallGatewayAsync(408, new { }, user);
 
         // 1st win (KO = 14 pts, bonus = 0)

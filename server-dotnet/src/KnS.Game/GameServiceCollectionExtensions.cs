@@ -55,6 +55,7 @@ public static class GameServiceCollectionExtensions
         services.AddScoped<EventStageService>();
         services.AddScoped<StageRewardService>();
         services.AddScoped<StoryService>();
+        services.AddScoped<StoryCardService>();
         services.AddScoped<BagExpander>();
         services.AddScoped<FellowItemService>();
         services.AddScoped<FriendService>();
@@ -94,6 +95,8 @@ public static class GameServiceCollectionExtensions
         AddHandler<AchievementDoingHandler>(services, GameProtocol.AchievementDoing);
         AddHandler<StoryListHandler>(services, GameProtocol.StoryList);
         AddHandler<StoryCompleteHandler>(services, GameProtocol.StoryComplete);
+        AddHandler<StoryCardListHandler>(services, GameProtocol.StoryCardList);
+        AddHandler<StoryCardCompleteHandler>(services, GameProtocol.StoryCardComplete);
         AddHandler<ItemDrawHandler>(services, GameProtocol.ItemDraw);
         AddHandler<HeroPointShopBuyHandler>(services, GameProtocol.HeroPointShopBuy);
         AddHandler<DailyRewardHandler>(services, GameProtocol.DailyReward);

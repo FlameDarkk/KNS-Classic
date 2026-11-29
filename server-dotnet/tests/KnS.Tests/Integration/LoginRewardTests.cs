@@ -91,7 +91,7 @@ public sealed class LoginRewardTests(ServerFixture server)
     {
         long user = await PlayerAsync("login-claim-all");
         server.Execute($"INSERT INTO reward_mail(user_no,item_id1,value1,item_id2,value2,message,text_code,type,reg_date)"
-            + $" SELECT {user},item_id,value,0,0,'all',0,2,0 FROM master_login_reward");
+            + $" SELECT {user},item_id,value,0,0,'all',0,2,{DateTimeOffset.UtcNow.ToUnixTimeSeconds()} FROM master_login_reward");
         JsonArray inbox = await InboxAsync(user, 100);
         Assert.Equal(35, inbox.Count);
         long gold = server.Scalar($"SELECT gold FROM gameuser WHERE user_no={user}");
@@ -242,8 +242,9 @@ public sealed class LoginRewardTests(ServerFixture server)
     public async Task Mail_stored_with_old_text_codes_gets_native_titles()
     {
         long user = await PlayerAsync("mail-legacy-titles");
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         server.Execute($"INSERT INTO reward_mail(user_no,item_id1,value1,item_id2,value2,message,text_code,type,reg_date)"
-            + $" VALUES({user},1900009,5,0,0,'a',9991278,2,1),({user},1900009,5,0,0,'b',9993507,2,2),({user},1900009,5,0,0,'c',9992912,2,3)");
+            + $" VALUES({user},1900009,5,0,0,'a',9991278,2,{now}),({user},1900009,5,0,0,'b',9993507,2,{now}),({user},1900009,5,0,0,'c',9992912,2,{now})");
         long[] codes = (await InboxAsync(user)).Select(mail => mail!["text_code"]!.GetValue<long>()).Order().ToArray();
         Assert.Equal([9800011L, 9800022L, 9801001L], codes);
     }

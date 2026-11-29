@@ -124,7 +124,7 @@ public sealed record StoryRow(
 /// </summary>
 public sealed class StoryCompleteHandler(
     PlayerDirectory directory, StoryService stories, PlayerProfileService profiles, FellowService fellows,
-    InventoryService inventory, ItemRepository items) : IProtocolHandler
+    InventoryService inventory, ItemRepository items, StoryCardService cards) : IProtocolHandler
 {
     public ProtocolResult Handle(GatewayRequest request)
     {
@@ -142,6 +142,7 @@ public sealed class StoryCompleteHandler(
         {
             Completed = stories.Row(userNumber, rewards.Rule),
             Next = stories.Current(userNumber),
+            StoryCards = cards.List(userNumber),
             User = profiles.BuildUserInfo(player),
             Goods = profiles.GetGoods(userNumber),
             Fellows = newFellows,
@@ -156,6 +157,7 @@ public sealed record StoryCompleteResponse
 {
     [JsonPropertyName("complete_story_info")] public required StoryRow Completed { get; init; }
     [JsonPropertyName("story_info")] public required StoryRow Next { get; init; }
+    [JsonPropertyName("story_card_infos")] public IReadOnlyList<StoryCardRow> StoryCards { get; init; } = [];
     [JsonPropertyName("user_info")] public required UserInfo User { get; init; }
     [JsonPropertyName("update_item_etc_info")] public IReadOnlyList<GoodsEntry> Goods { get; init; } = [];
     [JsonPropertyName("fellow_info")] public IReadOnlyList<FellowInfo> Fellows { get; init; } = [];

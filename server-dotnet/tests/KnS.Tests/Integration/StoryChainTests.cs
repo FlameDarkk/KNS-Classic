@@ -69,6 +69,7 @@ public class StoryChainTests(ServerFixture server)
         JsonObject done = await server.CallGatewayAsync(152, new { story_id = 7000007 }, user);
         Assert.Equal(0, done["errno"]!.GetValue<long>());
         Assert.Equal(7000101, done["story_info"]!["story_id"]!.GetValue<long>());
+        Assert.Contains(done["story_card_infos"]!.AsArray(), row => row!["story_card_id"]!.GetValue<long>() == 7200001);
         Assert.Contains(done["item_info"]!.AsArray(), row => row!["item_id"]!.GetValue<long>() == 900401);
     }
 }

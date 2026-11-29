@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using KnS.Protocol.Crypto;
@@ -481,11 +482,14 @@ public sealed class AllowlistTests : IDisposable
         await AdminAsync("", new { email = "arena-editor@example.com" });
         await AdminAsync("attach", new { email = "arena-editor@example.com", device_id = "arena-editor-device" });
         await AdminAsync("", new { email = "arena-opponent@example.com" });
-        await AdminAsync("attach", new { email = "arena-opponent@example.com", device_id = "arena-opponent-device" });
+        await AdminAsync("attach", new { email = "arena-opponent@example.com", device_id = "web-arena-opponent-device" });
         long user = (await CallAsync(51, new { hub_did = "arena-editor-device" }))["user_no"]!.GetValue<long>();
-        long opponent = (await CallAsync(51, new { hub_did = "arena-opponent-device" }))["user_no"]!.GetValue<long>();
+        long opponent = (await CallAsync(51, new { hub_did = "web-arena-opponent-device" }))["user_no"]!.GetValue<long>();
         await CallAsync(60, new { }, user);
         await CallAsync(60, new { }, opponent);
+        using HttpResponseMessage registered = await _client.PostAsJsonAsync("/account/register",
+            new { id = "arena-opponent", password = "test-password", nickname = "ArenaOpponent", did = "web-arena-opponent-device" });
+        registered.EnsureSuccessStatusCode();
         JsonObject first = await AdminPathAsync("/admin/accounts?arena=1", null, HttpMethod.Get);
         Assert.Equal(1, first["arena"]!["season"]!.GetValue<long>());
         Assert.Equal(1, (await CallAsync(405, new { }, user))["week"]!.GetValue<long>());
