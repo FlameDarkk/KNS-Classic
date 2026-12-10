@@ -1,0 +1,1 @@
+{"format":"kns-neutral-map","version":1,"name":"mp_goblincastle_bg_32","kind":"background","set":"mp_goblincastle","coords":"px","cols":3,"rows":3,"tileW":410,"tileH":256,"objectScale":20,"background":{"color1":[6,35,48,255],"color2":[65,45,11,255],"groundColor":[36,30,17,255],"imageRect":[0,0,94,512]},"groups":[{"name":"FixedObject","type":2,"w":6,"h":6,"objects":[]}]}

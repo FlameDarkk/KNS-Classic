@@ -1,0 +1,1 @@
+{"format":"kns-neutral-map","version":1,"name":"mp_goblinwoods_bg_21","kind":"background","set":"mp_goblinwoods","coords":"px","cols":3,"rows":3,"tileW":410,"tileH":256,"objectScale":20,"background":{"color1":[245,159,72,255],"color2":[248,221,112,255],"groundColor":[38,25,15,255],"imageRect":[0,0,94,512]},"groups":[{"name":"FixedObject","type":2,"w":6,"h":6,"objects":[]}]}

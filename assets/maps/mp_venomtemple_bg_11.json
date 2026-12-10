@@ -1,0 +1,1 @@
+{"format":"kns-neutral-map","version":1,"name":"mp_venomtemple_bg_11","kind":"background","set":"mp_venomtemple","coords":"px","cols":3,"rows":3,"tileW":410,"tileH":256,"objectScale":20,"background":{"color1":[32,36,22,255],"color2":[32,36,22,255],"groundColor":[132,217,98,255],"imageRect":[0,0,94,512]},"groups":[{"name":"Fixed_Object_01","w":6,"h":6,"objects":[]}]}

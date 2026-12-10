@@ -1,0 +1,1 @@
+{"format":"kns-neutral-map","version":1,"name":"mp_ruin2_bg_21","kind":"background","set":"mp_ruin2","coords":"px","cols":3,"rows":3,"tileW":410,"tileH":256,"objectScale":20,"background":{"color1":[209,129,76,255],"color2":[226,205,104,255],"groundColor":[83,72,36,255],"imageRect":[0,0,94,512]},"groups":[{"name":"FixedObject","type":2,"w":6,"h":6,"objects":[]}]}
